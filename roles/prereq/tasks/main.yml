@@ -115,3 +115,7 @@
 
 - name: Include Longhorn tasks
   include_tasks: longhorn.yaml
+
+- name: Import NetworkManager tasks
+  ansible.builtin.import_tasks: networkmanager.yaml
+  tags: networkmanager

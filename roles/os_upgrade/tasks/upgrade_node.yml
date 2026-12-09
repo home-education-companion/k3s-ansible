@@ -1,0 +1,57 @@
+---
+- name: Check the cluster is healthy before taking the node out
+  ansible.builtin.include_tasks: wait_for_health.yml
+
+# Draining would kill their pods, and with them the build or report. Waits up to an hour.
+- name: Wait for running Argo workflows to finish
+  ansible.builtin.command: >-
+    k3s kubectl get workflows.argoproj.io --all-namespaces
+    --selector workflows.argoproj.io/phase=Running --output name
+  register: os_upgrade_workflows
+  until: os_upgrade_workflows.rc == 0 and os_upgrade_workflows.stdout | length == 0
+  retries: 60
+  delay: 60
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ os_upgrade_peer }}"
+
+- name: Drain the node
+  ansible.builtin.command: >-
+    k3s kubectl drain {{ os_upgrade_node }}
+    --ignore-daemonsets --delete-emptydir-data --timeout=15m
+  changed_when: true
+  delegate_to: "{{ os_upgrade_peer }}"
+
+# "safe" installs new dependencies, such as kernels, but never removes a package.
+- name: Upgrade all packages
+  ansible.builtin.apt:
+    upgrade: safe
+    lock_timeout: 600
+
+- name: Reboot the node
+  ansible.builtin.reboot:
+    reboot_command: "{{ custom_reboot_command | default(omit) }}"
+    reboot_timeout: 900
+
+- name: Wait for the node's own API server
+  ansible.builtin.command: k3s kubectl get --raw /readyz
+  register: os_upgrade_readyz
+  until: os_upgrade_readyz.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+  check_mode: false
+
+- name: Wait for the node to be Ready
+  ansible.builtin.command: k3s kubectl wait node/{{ os_upgrade_node }} --for=condition=Ready --timeout=10m
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ os_upgrade_peer }}"
+
+- name: Uncordon the node
+  ansible.builtin.command: k3s kubectl uncordon {{ os_upgrade_node }}
+  changed_when: true
+  delegate_to: "{{ os_upgrade_peer }}"
+
+- name: Check the cluster has recovered
+  ansible.builtin.include_tasks: wait_for_health.yml

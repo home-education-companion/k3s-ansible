@@ -83,6 +83,23 @@ ansible-playbook site.yml -i inventory/my-cluster/hosts.ini
 
 After deployment control plane will be accessible via virtual ip-address which is defined in inventory/group_vars/all.yml as `apiserver_endpoint`
 
+### ⬆️ Upgrade the operating system
+
+`unattended-upgrades` installs security fixes daily but never reboots. Run this monthly to install
+everything else and boot into new kernels:
+
+```bash
+ansible-playbook upgrade.yml -i inventory/staging/hosts.ini --ask-become-pass
+```
+
+It takes one node at a time: wait for a healthy cluster and no running Argo workflows, drain,
+upgrade, reboot, uncordon, and wait for the cluster to recover. A node with nothing to install and
+no reboot due is left alone. Add `--check` to see which nodes need it without changing anything.
+
+It stops at the first failure and may leave that node cordoned. Once the cause is fixed, run
+`kubectl uncordon <node>`, then run the playbook again. The k3s version is not touched: that is
+`k3s_version` and `site.yml`. Do not use `reboot.yml` for this, as it reboots every node at once.
+
 ### 🔥 Remove k3s cluster
 
 ```bash

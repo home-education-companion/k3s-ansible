@@ -1,0 +1,25 @@
+---
+# NetworkManager must leave the interfaces k3s's flannel CNI creates alone. On
+# 26 Nov 2026 an unattended network-manager upgrade on hec-dev reloaded NM, which
+# took over cni0 and flannel.1, stripped their addresses and detached every pod
+# veth from the bridge, cutting all of that node's pods off the network.
+#
+# Deliberately no reload: a running NM reads the file but only re-evaluates
+# devices on its next start, and the package upgrade that caused the outage
+# restarts NM itself, so the file is in force exactly when it is needed.
+- name: Check whether NetworkManager is installed
+  ansible.builtin.stat:
+    path: /etc/NetworkManager/conf.d
+  register: networkmanager_conf_dir
+
+- name: Stop NetworkManager managing the k3s CNI interfaces
+  ansible.builtin.copy:
+    dest: /etc/NetworkManager/conf.d/99-k3s-cni-unmanaged.conf
+    content: |
+      # Managed by k3s-ansible (roles/prereq/tasks/networkmanager.yaml).
+      [keyfile]
+      unmanaged-devices+=interface-name:cni0;interface-name:flannel*;interface-name:veth*
+    owner: root
+    group: root
+    mode: "0644"
+  when: networkmanager_conf_dir.stat.isdir | default(false)

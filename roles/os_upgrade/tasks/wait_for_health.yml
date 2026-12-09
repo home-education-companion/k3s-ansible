@@ -1,0 +1,56 @@
+---
+# Each check retries for up to 30 minutes, long enough for Longhorn to rebuild replicas.
+
+# This node may be cordoned already, left so by a run that failed. No other node may be.
+- name: Wait for every node to be Ready
+  ansible.builtin.command: k3s kubectl get nodes --no-headers
+  register: os_upgrade_nodes
+  until: >-
+    os_upgrade_nodes.rc == 0
+    and os_upgrade_nodes.stdout_lines
+    | reject('match', '^(\S+\s+Ready|' ~ os_upgrade_node ~ '\s+Ready,SchedulingDisabled)\s')
+    | length == 0
+  retries: 60
+  delay: 30
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ os_upgrade_peer }}"
+
+- name: Wait for every attached Longhorn volume to be healthy
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - volumes.longhorn.io
+      - --namespace=longhorn-system
+      - --output=jsonpath={range .items[?(@.status.state!="detached")]}{.metadata.name} {.status.robustness}{"\n"}{end}
+  register: os_upgrade_volumes
+  until: >-
+    os_upgrade_volumes.rc == 0
+    and os_upgrade_volumes.stdout_lines | reject('match', '^\S+ healthy$') | length == 0
+  retries: 60
+  delay: 30
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ os_upgrade_peer }}"
+
+- name: Wait for every PostgreSQL cluster to be healthy
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - clusters.postgresql.cnpg.io
+      - --all-namespaces
+      - --output=jsonpath={range .items[*]}{.metadata.name} {.status.phase}{"\n"}{end}
+  register: os_upgrade_databases
+  until: >-
+    os_upgrade_databases.rc == 0
+    and os_upgrade_databases.stdout_lines
+    | reject('match', '^\S+ Cluster in healthy state$') | length == 0
+  retries: 60
+  delay: 30
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ os_upgrade_peer }}"

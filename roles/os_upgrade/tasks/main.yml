@@ -1,0 +1,35 @@
+---
+- name: Refresh the apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    lock_timeout: 600
+
+- name: Check for pending upgrades
+  ansible.builtin.apt:
+    upgrade: safe
+    lock_timeout: 600
+  check_mode: true
+  register: os_upgrade_pending
+
+- name: Check whether a package has asked for a reboot
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: os_upgrade_reboot_flag
+
+# The flag alone is not enough: hec-dev has had a new kernel installed without it.
+- name: Find the kernel the next boot will use
+  ansible.builtin.command: readlink /boot/vmlinuz
+  register: os_upgrade_boot_kernel
+  changed_when: false
+  check_mode: false
+
+- name: Upgrade the node
+  ansible.builtin.include_tasks: upgrade_node.yml
+  when: >-
+    os_upgrade_pending is changed
+    or os_upgrade_reboot_flag.stat.exists
+    or os_upgrade_boot_kernel.stdout | basename != 'vmlinuz-' ~ ansible_facts['kernel']
+  vars:
+    # kubectl runs on another master, as this node's own API server goes away when it reboots.
+    os_upgrade_peer: "{{ groups[group_name_master | default('master')] | difference([inventory_hostname]) | first }}"
+    os_upgrade_node: "{{ ansible_facts['hostname'] }}"

@@ -1,0 +1,8 @@
+---
+argument_specs:
+  main:
+    short_description: Upgrade the operating system of one k3s node, draining it first
+    options:
+      custom_reboot_command:
+        default: ~
+        description: Command to run on reboot
